@@ -4,6 +4,14 @@
 #include <sys/types.h>
 #include <cstdint>
 
+#if defined(DCFG_DEBUG_LOG)
+#include <android/log.h>
+#include <unistd.h>
+#define DCFG_BOOT_LOG(...) __android_log_print(ANDROID_LOG_INFO, "dcfg", __VA_ARGS__)
+#else
+#define DCFG_BOOT_LOG(...) ((void)0)
+#endif
+
 #define ZYGISK_API_VERSION 4
 
 namespace zygisk {
@@ -127,13 +135,30 @@ struct api_table {
 
 template <class T>
 void entry_impl(api_table *table, JNIEnv *env) {
+    // The first entry log must precede registration and static module construction.
+    DCFG_BOOT_LOG("bootstrap: zygisk entry pid=%d table=%p env=%p",
+                  static_cast<int>(getpid()), static_cast<void *>(table), static_cast<void *>(env));
     static Api api;
     api.tbl = table;
     static T module;
     ModuleBase *m = &module;
     static module_abi abi(m);
-    if (!table || !table->registerModule || !table->registerModule(table, &abi)) return;
+    if (!table) {
+        DCFG_BOOT_LOG("bootstrap: registration failed: null API table");
+        return;
+    }
+    if (!table->registerModule) {
+        DCFG_BOOT_LOG("bootstrap: registration failed: missing registerModule callback");
+        return;
+    }
+    if (!table->registerModule(table, &abi)) {
+        DCFG_BOOT_LOG("bootstrap: registration failed: provider rejected module api_version=%ld", abi.api_version);
+        return;
+    }
+    DCFG_BOOT_LOG("bootstrap: registration succeeded api_version=%ld", abi.api_version);
     m->onLoad(&api, env);
+    DCFG_BOOT_LOG("bootstrap: onLoad completed");
+
 }
 
 } // namespace internal
