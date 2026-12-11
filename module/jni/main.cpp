@@ -78,10 +78,10 @@ public:
         // exposes it during pre-specialization, and holding its fd through
         // specialization would expose /data/adb/modules/dcfg to the app.
 #ifndef DCFG_NO_LOG
-        // Keep onLoad lightweight for every process.
-        // Companion logging is connected lazily only after a package rule matches
-        // and the reloaded log level requires file logging.
+        // Startup diagnostics use Logcat; file logging remains lazy.
         dcfg_log_init();
+        dcfg_log_set_enabled(true);
+        DLOGI("debug startup: onLoad api=%d env=%d", api != nullptr, env != nullptr);
 #endif
     }
 
@@ -94,10 +94,12 @@ public:
         resetprop_scope_ = ResetpropScope::PACKAGE;
         matched_profile_name_.clear();
 #ifndef DCFG_NO_LOG
-        dcfg_log_set_enabled(false);
+        dcfg_log_set_enabled(true);
+        DLOGI("debug startup: preAppSpecialize");
 #endif
 
         if (!env_ || !args || !args->nice_name) {
+            DLOGW("debug startup: incomplete initialization arguments");
             return;
         }
 
@@ -116,6 +118,7 @@ public:
         }
 
         if (package_name_.empty()) {
+            DLOGW("debug startup: empty application identity");
             return;
         }
 
@@ -127,11 +130,17 @@ public:
         // The compiled config cache is only needed for this lookup.
         // Open the module directory in preAppSpecialize and close it
         // immediately afterward, before the process loses privileges.
-        dcfg_set_module_dir_fd(api_ ? api_->getModuleDir() : -1);
+        const int module_dir_fd = api_ ? api_->getModuleDir() : -1;
+        DLOGI("debug startup: configuration directory available=%d", module_dir_fd >= 0);
+        dcfg_set_module_dir_fd(module_dir_fd);
         auto m = dcfg_load_and_match_config(package_name_, is_child_process_);
         dcfg_set_module_dir_fd(-1);
 
         if (!m.matched) {
+            DLOGI("debug startup: no applicable configuration");
+#ifndef DCFG_NO_LOG
+            dcfg_log_set_enabled(false);
+#endif
             dlclose_module_if_possible(api_);
             return;
         }
@@ -142,6 +151,7 @@ public:
         resetprop_scope_ = m.resetprop_scope;
 
 #ifndef DCFG_NO_LOG
+        DLOGI("debug startup: configuration matched");
         dcfg_log_set_package(process_name_.empty() ? package_name_.c_str() : process_name_.c_str());
         dcfg_log_set_enabled(true);
         dcfg_log_reload_config();
