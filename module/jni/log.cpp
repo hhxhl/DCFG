@@ -206,7 +206,7 @@ void dcfg_log_companion(int client_fd) {
     int out = open(
             kRootLogPath,
             O_CREAT | O_WRONLY | O_APPEND | O_CLOEXEC,
-            0666
+            0600
     );
 
     if (out < 0) {
@@ -214,7 +214,7 @@ void dcfg_log_companion(int client_fd) {
         return;
     }
 
-    fchmod(out, 0666);
+    fchmod(out, 0600);
 
     char buf[4096];
 
