@@ -79,14 +79,12 @@ MatchResult dcfg_load_and_match_config(
 ) {
     MatchResult cached;
     if (dcfg_load_and_match_config_cache(package_name, is_child_process, cached)) {
-        if (is_child_process && !cached.matched && !cached.hook_children) {
-            DLOGD("child process skipped by cached global.hook_children=0 package=%s", package_name.c_str());
-        }
+        DLOGI("debug config: cache read=ok matched=%d", cached.matched);
         return cached;
     }
 
     MatchResult r;
     r.package_name = package_name;
-    DLOGW("compiled config.cache missing/invalid; no runtime JSON fallback package=%s", package_name.c_str());
+    DLOGW("debug config: cache read failed or invalid format");
     return r;
 }
