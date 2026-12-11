@@ -326,6 +326,8 @@ bool dcfg_apply_profile(
 ) {
     std::lock_guard<std::mutex> guard(g_lock);
 
+    DLOGI("debug JNI: apply begin env=%d build=%zu version=%zu props=%zu",
+          env != nullptr, profile.build.size(), profile.version_info.size(), profile.props.size());
     apply_build(env, profile);
     apply_build_version(env, profile);
 
@@ -356,5 +358,7 @@ bool dcfg_apply_profile(
             hook_props ? 1 : 0
     );
 
+    DLOGI("debug JNI: apply completed hook_requested=%d props=%zu",
+          hook_props ? 1 : 0, props.size());
     return hook_props;
 }
