@@ -30,7 +30,18 @@ set_perm_recursive "$MODPATH" 0 0 0755 0644
 chmod 0755 "$TOOL" 2>/dev/null
 chmod 0755 "$MODPATH/action.sh" 2>/dev/null
 
-if [ -x "$TOOL" ] && [ -f "$CONFIG" ]; then
+if [ -f "$MODPATH/debug-build" ]; then
+  LOGFILE="$CFGDIR/dcfg.log"
+  (umask 077; touch "$LOGFILE")
+  chmod 0600 "$LOGFILE" 2>/dev/null
+  if [ -x "$TOOL" ] && [ -f "$CONFIG" ]; then
+    if "$TOOL" "$CONFIG" "$CACHE" >> "$LOGFILE" 2>&1; then
+      chmod 0644 "$CACHE" 2>/dev/null
+    else
+      ui_print "- DCFG cache generation failed; see dcfg.log"
+    fi
+  fi
+elif [ -x "$TOOL" ] && [ -f "$CONFIG" ]; then
   "$TOOL" "$CONFIG" "$CACHE" >/dev/null 2>&1 || true
   chmod 0644 "$CACHE" 2>/dev/null
 fi
