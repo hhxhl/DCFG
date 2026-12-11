@@ -12,6 +12,17 @@
 #include <unordered_map>
 #include <unistd.h>
 
+#if defined(DCFG_DEBUG_LOG)
+#include <android/log.h>
+
+// This runs during dlopen(), before the Zygisk entry point is called.
+// Log directly so the check does not depend on a matched profile or Companion.
+__attribute__((constructor)) static void dcfg_debug_library_loaded() {
+    __android_log_print(ANDROID_LOG_INFO, "dcfg",
+                        "bootstrap: library loaded pid=%d", static_cast<int>(getpid()));
+}
+#endif
+
 static void release_profile_memory(Profile &profile) {
     Profile empty;
     profile = std::move(empty);
