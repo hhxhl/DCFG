@@ -28,6 +28,9 @@ TOOL="$MODPATH/bin/dcfg-cache"
 
 set_perm_recursive "$MODPATH" 0 0 0755 0644
 chmod 0755 "$TOOL" 2>/dev/null
+if [ -f "$MODPATH/debug-build" ]; then
+  chmod 0755 "$MODPATH/bin/dcfg-dltest" "$MODPATH/bin/dcfg-cache-inspect" 2>/dev/null
+fi
 chmod 0755 "$MODPATH/action.sh" 2>/dev/null
 
 if [ -f "$MODPATH/debug-build" ]; then
