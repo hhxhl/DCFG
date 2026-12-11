@@ -217,7 +217,7 @@ static bool is_known_int_static_field(const std::string &field) {
            || field == "MEDIA_PERFORMANCE_CLASS";
 }
 
-static void set_static_field_auto(
+static bool set_static_field_auto(
         JNIEnv *env,
         jclass cls,
         const char *class_name,
@@ -225,12 +225,12 @@ static void set_static_field_auto(
         const std::string &value
 ) {
     if (!env || !cls || field.empty() || value.empty()) {
-        return;
+        return false;
     }
 
     if (is_known_int_static_field(field)) {
         if (set_static_int_field(env, cls, class_name, field.c_str(), value)) {
-            return;
+            return true;
         }
 
         DLOGW(
@@ -240,23 +240,23 @@ static void set_static_field_auto(
                 value.c_str()
         );
 
-        return;
+        return false;
     }
 
     if (set_static_string_field(env, cls, class_name, field.c_str(), value)) {
-        return;
+        return true;
     }
 
     if (set_static_int_field(env, cls, class_name, field.c_str(), value)) {
-        return;
+        return true;
     }
 
     if (set_static_long_field(env, cls, class_name, field.c_str(), value)) {
-        return;
+        return true;
     }
 
     if (set_static_bool_field(env, cls, class_name, field.c_str(), value)) {
-        return;
+        return true;
     }
 
     DLOGW(
@@ -264,6 +264,7 @@ static void set_static_field_auto(
             class_name,
             field.c_str()
     );
+    return false;
 }
 
 
@@ -280,9 +281,14 @@ static void apply_build(JNIEnv *env, const Profile &profile) {
         return;
     }
 
+    [[maybe_unused]] size_t succeeded = 0;
     for (const auto &it : profile.build) {
-        set_static_field_auto(env, build_cls, "android.os.Build", it.first, it.second);
+        if (set_static_field_auto(env, build_cls, "android.os.Build", it.first, it.second)) {
+            ++succeeded;
+        }
     }
+    DLOGI("debug JNI: build requested=%zu succeeded=%zu failed=%zu",
+          profile.build.size(), succeeded, profile.build.size() - succeeded);
 
     env->DeleteLocalRef(build_cls);
 }
@@ -300,9 +306,14 @@ static void apply_build_version(JNIEnv *env, const Profile &profile) {
         return;
     }
 
+    [[maybe_unused]] size_t succeeded = 0;
     for (const auto &it : profile.version_info) {
-        set_static_field_auto(env, version_cls, "android.os.Build.VERSION", it.first, it.second);
+        if (set_static_field_auto(env, version_cls, "android.os.Build.VERSION", it.first, it.second)) {
+            ++succeeded;
+        }
     }
+    DLOGI("debug JNI: version_info requested=%zu succeeded=%zu failed=%zu",
+          profile.version_info.size(), succeeded, profile.version_info.size() - succeeded);
 
     env->DeleteLocalRef(version_cls);
 }
@@ -336,7 +347,7 @@ bool dcfg_apply_profile(
     }
 
     DLOGD(
-            "applied build=%zu version=%zu final_props=%zu props_mode=%s props_hook=%s hook_props=%d",
+            "profile requested build=%zu version=%zu final_props=%zu props_mode=%s props_hook=%s hook_requested=%d",
             profile.build.size(),
             profile.version_info.size(),
             props.size(),
