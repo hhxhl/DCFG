@@ -463,3 +463,26 @@ su -c '/data/adb/modules/dcfg/bin/dcfg-cache-inspect com.hhxhl.dcfgprobe'
 
 The self-test is deliberately not run during module installation, boot,
 or application specialization.
+
+### Compare several Zygisk memfds in one process
+
+Debug builds can test potential same-name loader reuse without invoking any
+Zygisk module entry point. Enumerate the actual `zygisk-module` file
+descriptors in the NeoZygisk daemon and supply their `/proc/<pid>/fd/<n>`
+paths **in the daemon's FD order**, e.g.:
+
+```sh
+su -c '
+P=$(pidof zygiskd64)
+[ -n "$P" ] || P=$(pidof zygiskd)
+[ -n "$P" ] || exit 1
+/data/adb/modules/dcfg/bin/dcfg-dltest --chain \
+  /proc/$P/fd/7 /proc/$P/fd/8 /proc/$P/fd/9
+'
+```
+
+FD values are examples and may change after reboot. The tool retains
+earlier libraries when loading the next with the same virtual
+`/jit-cache-zygisk` pathname, then compares handles and entry addresses.
+A PASS verifies independent standalone loading; it does not prove app
+injection.
