@@ -1,0 +1,58 @@
+name: Build Zygisk Lifecycle Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Checkout official Zygisk API v4 sample
+        uses: actions/checkout@v4
+        with:
+          repository: topjohnwu/zygisk-module-sample
+          ref: 7bb941ac8edfcffd1d23761e401c45ca95409dc1
+          path: upstream-zygisk
+          persist-credentials: false
+      - name: Setup Android NDK
+        id: ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r26d
+          add-to-path: true
+      - name: Build logging-only test
+        env:
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          mkdir -p "$RUNNER_TEMP/lifecycle-package/zygisk" debug
+          so="$RUNNER_TEMP/lifecycle-package/zygisk/arm64-v8a.so"
+          "$bin/aarch64-linux-android26-clang++" -std=c++17 -shared -fPIC -fvisibility=hidden -I upstream-zygisk/module/jni tests/zygisk-lifecycle/main.cpp -llog -static-libstdc++ -o "$so"
+          "$bin/llvm-readelf" --file-header --dynamic --dyn-syms --wide "$so"
+          "$bin/llvm-readelf" --dyn-syms --wide "$so" > "$RUNNER_TEMP/lifecycle-symbols.txt"
+          awk '$4=="FUNC" && $5=="GLOBAL" && $6=="DEFAULT" && $7!="UND" && $8=="zygisk_module_entry" { found=1 } END { exit !found }' "$RUNNER_TEMP/lifecycle-symbols.txt"
+          cat > "$RUNNER_TEMP/lifecycle-package/module.prop" <<'EOF'
+          id=zygisk_lifecycle_test
+          name=Zygisk Lifecycle Test
+          version=1.0
+          versionCode=1
+          author=DCFG test
+          description=Logging-only lifecycle smoke test; no property changes or hooks.
+          EOF
+          (
+            cd "$RUNNER_TEMP/lifecycle-package"
+            zip -9 "$GITHUB_WORKSPACE/debug/Zygisk-Lifecycle-Test.zip" module.prop zygisk/arm64-v8a.so
+          )
+          unzip -t debug/Zygisk-Lifecycle-Test.zip
+      - name: Upload lifecycle test
+        uses: actions/upload-artifact@v4
+        with:
+          name: Zygisk-Lifecycle-Test
+          path: debug/Zygisk-Lifecycle-Test.zip
+          if-no-files-found: error
