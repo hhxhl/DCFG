@@ -37,6 +37,24 @@ LOCAL_CFLAGS += -DDCFG_NO_LOG -DDCFG_CACHE_TOOL
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/include $(LOCAL_PATH)
 include $(BUILD_EXECUTABLE)
 
+# Independent device-side Debug diagnostics, never packaged in release builds.
+ifeq ($(DCFG_DEBUG_BUILD),1)
+include $(CLEAR_VARS)
+LOCAL_MODULE := dcfg-dltest
+LOCAL_SRC_FILES := dltest.cpp
+LOCAL_CPPFLAGS += -Oz -fno-exceptions -fno-rtti
+LOCAL_LDLIBS := -ldl
+include $(BUILD_EXECUTABLE)
+
+include $(CLEAR_VARS)
+LOCAL_MODULE := dcfg-cache-inspect
+LOCAL_SRC_FILES := cache_inspect.cpp config_cache.cpp module_dir.cpp
+LOCAL_CPPFLAGS += -Oz -fno-exceptions -fno-rtti
+LOCAL_CFLAGS += -DDCFG_RUNTIME_ONLY -DDCFG_NO_LOG
+LOCAL_C_INCLUDES := $(LOCAL_PATH)/include $(LOCAL_PATH)
+include $(BUILD_EXECUTABLE)
+endif
+
 ifeq ($(DCFG_RESET_BACKEND_RUST),1)
 DCFG_RUST_PROFILE ?= release
 include $(CLEAR_VARS)

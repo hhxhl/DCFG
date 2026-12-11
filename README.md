@@ -435,3 +435,31 @@ DCFG intentionally does not provide:
 * global device spoofing
 * persistent system-wide resetprop
 
+
+## Debug-only device self-tests
+
+The Debug ZIP includes two arm64 executables. Release ZIPs do not include them.
+
+After installing and restarting the device, run from Termux:
+
+```sh
+su -c '/data/adb/modules/dcfg/bin/dcfg-dltest'
+su -c '/data/adb/modules/dcfg/bin/dcfg-cache-inspect com.hhxhl.dcfgprobe'
+```
+
+- `dcfg-dltest` copies the installed arm64 library into a memfd and calls
+  `android_dlopen_ext(..., RTLD_NOW)`, followed by `dlsym("zygisk_module_entry")`.
+  It prints the actual Android linker error on failure. It **never calls**
+  the module entry or changes application properties. A PASS proves only that
+  this standalone process can load the library, not that a Zygisk provider loaded
+  it into a target process.
+- `dcfg-cache-inspect <package> [--child] [module-dir]` reads the installed
+  `config.cache` using the exact same matcher as the runtime. It prints
+  cache validity, match status, and field counts without dumping property values.
+  Exit status: 0 matched, 3 not matched, 1 invalid/unreadable cache, 2 usage.
+- The Debug JNI path logs `debug JNI: apply begin` and
+  `debug JNI: apply completed` once the runtime reaches profile application.
+  These logs cannot appear if the shared library never loads.
+
+The self-test is deliberately not run during module installation, boot,
+or application specialization.

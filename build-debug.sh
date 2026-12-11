@@ -146,6 +146,18 @@ fi
 mkdir -p "$BIN_DIR"
 cp -f "$TOOL_PATH" "$BIN_DIR/dcfg-cache"
 chmod 0755 "$BIN_DIR/dcfg-cache"
+
+# Device-side diagnostics are built only for Debug variants.
+for diagnostic in dcfg-dltest dcfg-cache-inspect; do
+    diagnostic_path=$(find "$ROOT" -type f -path "*/libs/arm64-v8a/$diagnostic" | head -n 1)
+    if [ -z "$diagnostic_path" ]; then
+        echo "[!] Missing Debug diagnostic: $diagnostic"
+        exit 1
+    fi
+    cp -f "$diagnostic_path" "$BIN_DIR/$diagnostic"
+    chmod 0755 "$BIN_DIR/$diagnostic"
+done
+
 echo "[*] Cache compiler ready:"
 ls -l "$BIN_DIR/dcfg-cache"
 
@@ -168,6 +180,10 @@ cp -f "$FINAL_SO" "$TMP/zygisk/arm64-v8a.so"
 mkdir -p "$TMP/bin"
 cp -f "$BIN_DIR/dcfg-cache" "$TMP/bin/dcfg-cache"
 chmod 0755 "$TMP/bin/dcfg-cache"
+for diagnostic in dcfg-dltest dcfg-cache-inspect; do
+    cp -f "$BIN_DIR/$diagnostic" "$TMP/bin/$diagnostic"
+    chmod 0755 "$TMP/bin/$diagnostic"
+done
 
 cd "$TMP"
 
@@ -180,6 +196,8 @@ zip -9 "$PKG_OUT/$ZIP_NAME" \
     uninstall.sh \
     config.example.json \
     bin/dcfg-cache \
+    bin/dcfg-dltest \
+    bin/dcfg-cache-inspect \
     zygisk/arm64-v8a.so
 
 cd "$ROOT"
