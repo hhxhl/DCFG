@@ -55,6 +55,25 @@ jobs:
           for entry in module.prop customize.sh service.sh action.sh uninstall.sh config.example.json debug-build bin/dcfg-cache zygisk/arm64-v8a.so; do
             unzip -Z1 "$package" | grep -Fx "$entry"
           done
+      - name: Verify packaged ELF
+        env:
+          ARTIFACT: ${{ matrix.artifact }}
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          set -euo pipefail
+          so="$RUNNER_TEMP/dcfg-$ARTIFACT.so"
+          unzip -p "debug/$ARTIFACT.zip" zygisk/arm64-v8a.so > "$so"
+          cmp "$so" module/zygisk/arm64-v8a.so
+          reader="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          "$reader" --file-header --dynamic --dyn-syms --wide "$so"
+          "$reader" --file-header "$so" > "$RUNNER_TEMP/dcfg-elf-header.txt"
+          grep -E 'Class:[[:space:]]+ELF64' "$RUNNER_TEMP/dcfg-elf-header.txt"
+          grep -E 'Machine:[[:space:]]+AArch64' "$RUNNER_TEMP/dcfg-elf-header.txt"
+          grep -E 'Type:[[:space:]]+DYN' "$RUNNER_TEMP/dcfg-elf-header.txt"
+          "$reader" --dyn-syms --wide "$so" > "$RUNNER_TEMP/dcfg-elf-symbols.txt"
+          for symbol in zygisk_module_entry zygisk_companion_entry; do
+            awk -v name="$symbol" '$4=="FUNC" && $5=="GLOBAL" && $6=="DEFAULT" && $7!="UND" && $8==name { found=1 } END { exit !found }' "$RUNNER_TEMP/dcfg-elf-symbols.txt"
+          done
       - name: Upload debug artifact
         uses: actions/upload-artifact@v4
         with:
