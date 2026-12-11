@@ -41,7 +41,7 @@ echo "[*] Building DCFG classic debug native library with classic external reset
 cd "$JNI_DIR"
 
 "$NDK_BUILD" clean
-"$NDK_BUILD" DCFG_DEBUG_BUILD=1 DCFG_RESET_BACKEND_RUST=0
+"$NDK_BUILD" DCFG_DEBUG_BUILD=1 DCFG_RESET_BACKEND_RUST=0 NDK_DEBUG=1
 
 echo "[*] Locating built library..."
 
@@ -84,8 +84,10 @@ rm -rf "$TMP"
 mkdir -p "$TMP"
 
 cp -f "$ROOT/module/module.prop" "$TMP/module.prop"
-cp -f "$ROOT/module/customize-debug.sh" "$TMP/customize.sh"
-cp -f "$ROOT/module/service-debug.sh" "$TMP/service.sh"
+cp -f "$ROOT/module/customize.sh" "$TMP/customize.sh"
+cp -f "$ROOT/module/service.sh" "$TMP/service.sh"
+cp -f "$ROOT/module/action.sh" "$TMP/action.sh"
+: > "$TMP/debug-build"
 cp -f "$ROOT/module/uninstall.sh" "$TMP/uninstall.sh"
 cp -f "$ROOT/module/config.example.json" "$TMP/config.example.json"
 
@@ -101,6 +103,8 @@ zip -9 "$PKG_OUT/$ZIP_NAME" \
     module.prop \
     customize.sh \
     service.sh \
+    action.sh \
+    debug-build \
     uninstall.sh \
     config.example.json \
     bin/dcfg-cache \
