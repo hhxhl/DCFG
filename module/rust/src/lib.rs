@@ -100,13 +100,13 @@ pub extern "C" fn dcfg_rp_get(key: *const c_char, buf: *mut c_char, cap: size_t)
         };
 
         let bytes = c_value.as_bytes_with_nul();
-        let copy_len = bytes.len().min(cap as usize);
+        // A truncated original is not a valid restore snapshot.
+        if bytes.len() > cap as usize {
+            return -1;
+        }
 
         unsafe {
-            ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), copy_len);
-            if copy_len == cap as usize {
-                *buf.add(cap as usize - 1) = 0;
-            }
+            ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), bytes.len());
         }
 
         1

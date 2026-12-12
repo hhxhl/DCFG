@@ -43,14 +43,19 @@ static bool resetprop_delete_if_present(const std::string &key) {
     return dcfg_rp_get(key.c_str(), value, sizeof(value)) == 0;
 }
 
-void dcfg_reset_backup_originals(std::vector<ResetPropItem> &items) {
+bool dcfg_reset_backup_originals(std::vector<ResetPropItem> &items) {
     char value[PROP_VALUE_MAX];
 
     for (auto &item : items) {
         value[0] = '\0';
         int r = dcfg_rp_get(item.key.c_str(), value, sizeof(value));
 
-        if (r <= 0) {
+        if (r != 0 && r != 1) {
+            RLOGW("rust resetprop backup failed key=%s status=%d", item.key.c_str(), r);
+            return false;
+        }
+
+        if (r == 0) {
             item.existed = false;
             item.original_value.clear();
             RLOGD("rust resetprop backup key=%s existed=0", item.key.c_str());
@@ -61,6 +66,7 @@ void dcfg_reset_backup_originals(std::vector<ResetPropItem> &items) {
         item.original_value = value;
         RLOGD("rust resetprop backup key=%s existed=1 len=%zu", item.key.c_str(), item.original_value.size());
     }
+    return true;
 }
 
 uint32_t dcfg_reset_apply_fake(const std::vector<ResetPropItem> &items) {

@@ -161,8 +161,9 @@ static bool apply_single_prop_locked(PropState &state, const PropValue &requeste
 
     // A zero-refcount pending state owns the original snapshot from the
     // earlier session. Never replace it with the currently modified value.
-    if (!state.restore_pending) {
-        dcfg_reset_backup_originals(one);
+    if (!state.restore_pending && !dcfg_reset_backup_originals(one)) {
+        RLOGW("reset runtime backup failed key=%s; refusing property change", state.item.key.c_str());
+        return false;
     }
     uint32_t applied = dcfg_reset_apply_fake(one);
 

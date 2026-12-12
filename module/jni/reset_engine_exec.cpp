@@ -118,7 +118,7 @@ static bool resetprop_delete_if_present(const std::string &key) {
     return !__system_property_find(key.c_str());
 }
 
-void dcfg_reset_backup_originals(std::vector<ResetPropItem> &items) {
+bool dcfg_reset_backup_originals(std::vector<ResetPropItem> &items) {
     char value[PROP_VALUE_MAX];
 
     for (auto &item : items) {
@@ -134,10 +134,15 @@ void dcfg_reset_backup_originals(std::vector<ResetPropItem> &items) {
         value[0] = '\0';
         int n = __system_property_get(item.key.c_str(), value);
 
-        item.existed = n >= 0;
+        if (n < 0) {
+            RLOGW("resetprop backup failed key=%s status=%d", item.key.c_str(), n);
+            return false;
+        }
+        item.existed = true;
         item.original_value = value;
         RLOGD("resetprop backup key=%s existed=%d len=%d", item.key.c_str(), item.existed ? 1 : 0, n);
     }
+    return true;
 }
 
 uint32_t dcfg_reset_apply_fake(const std::vector<ResetPropItem> &items) {

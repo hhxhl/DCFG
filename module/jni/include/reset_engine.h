@@ -13,7 +13,8 @@ struct ResetPropItem {
     std::string original_value;
 };
 
-void dcfg_reset_backup_originals(std::vector<ResetPropItem> &items);
+// False if any original cannot be read reliably; do not apply changes in that case.
+bool dcfg_reset_backup_originals(std::vector<ResetPropItem> &items);
 
 uint32_t dcfg_reset_apply_fake(const std::vector<ResetPropItem> &items);
 
