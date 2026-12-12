@@ -24,6 +24,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <condition_variable>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -75,6 +76,7 @@ struct PackageSession {
 
 struct RuntimeState {
     std::mutex lock;
+    std::condition_variable monitor_cv;
     std::unordered_map<std::string, PropState> props;
     std::unordered_map<pid_t, Session> sessions;
     std::unordered_map<std::string, PackageSession> package_sessions;
@@ -462,12 +464,17 @@ static void *monitor_thread_main(void *) {
     RLOGI("reset runtime monitor start mode=top-app");
 
     for (;;) {
-        std::vector<pid_t> release_pids;
-        std::vector<std::string> release_packages;
-        int64_t now_ms = monotonic_ms();
-
         {
-            std::lock_guard<std::mutex> guard(g_runtime.lock);
+            std::unique_lock<std::mutex> guard(g_runtime.lock);
+            // Failed restores may leave original snapshots in props, but
+            // only live sessions require periodic monitoring.
+            g_runtime.monitor_cv.wait(guard, [] {
+                return !g_runtime.sessions.empty() || !g_runtime.package_sessions.empty();
+            });
+
+            std::vector<pid_t> release_pids;
+            std::vector<std::string> release_packages;
+            int64_t now_ms = monotonic_ms();
 
             for (auto &entry : g_runtime.sessions) {
                 pid_t pid = entry.first;
@@ -535,6 +542,12 @@ static void *monitor_thread_main(void *) {
             }
             for (const std::string &package_name : release_packages) {
                 release_package_session_locked(package_name, "exit_or_top_lost");
+            }
+
+            // Go directly back to the predicate wait when the last session
+            // ends, rather than scheduling another polling interval.
+            if (g_runtime.sessions.empty() && g_runtime.package_sessions.empty()) {
+                continue;
             }
         }
 
@@ -773,6 +786,12 @@ void dcfg_reset_companion_entry(int client_fd) {
                     applied
             );
         }
+    }
+
+    // Publish the session under the same mutex used by the wait predicate.
+    // A notification before the monitor starts waiting cannot be lost.
+    if (success) {
+        g_runtime.monitor_cv.notify_one();
     }
 
     size_t active_props = 0;
