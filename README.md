@@ -211,6 +211,12 @@ Editing config.json alone does not refresh cache.
 
 You must rebuild cache after config changes.
 
+The V2 cache format requires complete entry records and an `endcache` marker.
+The runtime rejects incomplete or older-format caches without falling back to
+JSON. Installation, boot, or module Action rebuilds an old cache from the
+unchanged `config.json`. The cache compiler publishes completed files atomically
+using a unique temporary file; concurrent builds cannot share a temporary file.
+
 ---
 
 # Rust Backend

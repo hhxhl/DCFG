@@ -15,12 +15,6 @@ chcon u:object_r:system_file:s0 "$CONFIG" 2>/dev/null
 chmod 0755 "$TOOL" 2>/dev/null
 
 if [ -x "$TOOL" ] && [ -f "$CONFIG" ]; then
-  TMP="$CACHE.tmp"
-  rm -f "$TMP"
-  if "$TOOL" "$CONFIG" "$TMP" >/dev/null 2>&1; then
-    mv -f "$TMP" "$CACHE"
-    chmod 0644 "$CACHE" 2>/dev/null
-  else
-    rm -f "$TMP"
-  fi
+  # dcfg-cache owns the atomic publication of the final cache.
+  "$TOOL" "$CONFIG" "$CACHE" >/dev/null 2>&1
 fi

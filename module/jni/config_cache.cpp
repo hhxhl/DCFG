@@ -27,10 +27,12 @@
 #include <sstream>
 #endif
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
-static constexpr const char *kCacheMagic = "DCFG_CACHE_V1";
+static constexpr const char *kCacheMagic = "DCFG_CACHE_V2";
+static constexpr const char *kCacheEnd = "endcache";
 
 static bool read_fd_all(int fd, std::string &out) {
     out.clear();
@@ -92,13 +94,23 @@ static bool write_all(int fd, const char *data, size_t len) {
 }
 
 static bool write_file_atomic_path(const char *path, const std::string &data) {
-    std::string tmp = std::string(path) + ".tmp";
-    int fd = open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    // Every compiler invocation owns a unique temporary file in the
+    // destination directory. Only a fully written file is published.
+    std::string tmp = std::string(path) + ".tmp.XXXXXX";
+    int fd = mkstemp(tmp.data());
     if (fd < 0) return false;
 
-    bool ok = write_all(fd, data.data(), data.size());
-    if (ok) fsync(fd);
-    close(fd);
+    bool ok = fcntl(fd, F_SETFD, FD_CLOEXEC) == 0
+            && fchmod(fd, 0644) == 0
+            && write_all(fd, data.data(), data.size());
+    if (ok) {
+        int rc;
+        do {
+            rc = fsync(fd);
+        } while (rc < 0 && errno == EINTR);
+        ok = rc == 0;
+    }
+    if (close(fd) != 0) ok = false;
 
     if (!ok) {
         unlink(tmp.c_str());
@@ -440,6 +452,7 @@ bool dcfg_rebuild_config_cache_file(const char *config_path, const char *cache_p
 
     for (const auto &key : spoof_keys) out << "spoof|" << esc(key) << "\n";
 
+    out << kCacheEnd << "\n";
     bool ok = write_file_atomic_path(cache_path, out.str());
     if (ok) DLOGI("config cache rebuilt path=%s entries=%zu spoof_keys=%zu", cache_path, entry_count, spoof_keys.size());
     return ok;
@@ -530,19 +543,68 @@ static bool next_cache_line(const std::string &text, size_t &pos, std::string &l
     return true;
 }
 
-static bool cache_has_valid_magic(const std::string &cache_text) {
-    size_t pos = 0;
-    std::string line;
-    while (next_cache_line(cache_text, pos, line)) {
-        if (line.empty()) continue;
-        return line == kCacheMagic;
+// Validate the entire cache before matching any package. Use views to
+// avoid allocating or decoding every record during the structural pass.
+static bool cache_has_valid_structure(const std::string &cache_text) {
+    std::string_view cache(cache_text);
+    auto take_line = [&cache](std::string_view &line) {
+        size_t end = cache.find('\n');
+        if (end == std::string_view::npos) return false;
+        line = cache.substr(0, end);
+        cache.remove_prefix(end + 1);
+        return true;
+    };
+    auto numeric_meta = [](std::string_view line, std::string_view prefix) {
+        if (line.substr(0, prefix.size()) != prefix) return false;
+        line.remove_prefix(prefix.size());
+        return !line.empty() && line.find_first_not_of("0123456789") == std::string_view::npos;
+    };
+
+    std::string_view line;
+    if (!take_line(line) || line != kCacheMagic) return false;
+    if (!take_line(line) || !numeric_meta(line, "meta|source_size|")) return false;
+    if (!take_line(line) || !numeric_meta(line, "meta|source_mtime|")) return false;
+    if (!take_line(line) || (line != "global|hook_children|0" && line != "global|hook_children|1")) return false;
+    if (!take_line(line) || (line != "global|resetprop_scope|main" && line != "global|resetprop_scope|package")) return false;
+
+    bool in_entry = false;
+    bool in_spoof_keys = false;
+    while (take_line(line)) {
+        if (line == kCacheEnd) return !in_entry && cache.empty();
+        if (line == "endentry") {
+            if (!in_entry) return false;
+            in_entry = false;
+            continue;
+        }
+
+        size_t sep = line.find('|');
+        if (sep == std::string_view::npos) return false;
+        std::string_view kind = line.substr(0, sep);
+        size_t fields = 1;
+        for (char c : line) {
+            if (c == '|') ++fields;
+        }
+
+        if (kind == "entry") {
+            if (in_entry || in_spoof_keys || fields != 6) return false;
+            in_entry = true;
+        } else if (kind == "build" || kind == "version" || kind == "prop") {
+            if (!in_entry || fields != 3) return false;
+        } else if (kind == "spoof") {
+            if (in_entry || fields != 2) return false;
+            in_spoof_keys = true;
+        } else {
+            return false;
+        }
     }
+
+    // EOF before a complete endcache line is always invalid.
     return false;
 }
 
 static bool read_module_cache(std::string &cache_text) {
     if (!read_module_file(kDcfgConfigCacheName, cache_text)) return false;
-    return cache_has_valid_magic(cache_text);
+    return cache_has_valid_structure(cache_text);
 }
 
 bool dcfg_load_and_match_config_cache(

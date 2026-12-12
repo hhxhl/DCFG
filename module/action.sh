@@ -5,7 +5,6 @@ CFGDIR=/data/adb/dcfg
 CONFIG="$CFGDIR/config.json"
 CACHE="$MODDIR/config.cache"
 TOOL="$MODDIR/bin/dcfg-cache"
-TMP="$CACHE.tmp"
 
 ui_print() {
   echo "$@"
@@ -44,15 +43,11 @@ rebuild_cache() {
     exit 1
   fi
 
-  rm -f "$TMP"
-  if "$TOOL" "$CONFIG" "$TMP"; then
-    mv -f "$TMP" "$CACHE"
-    chmod 0644 "$CACHE" 2>/dev/null
+  if "$TOOL" "$CONFIG" "$CACHE"; then
     ui_print "[*] config.cache rebuilt: $CACHE"
     exit 0
   fi
 
-  rm -f "$TMP"
   ui_print "[!] rebuild failed; old config.cache kept"
   exit 1
 }
@@ -62,7 +57,13 @@ if [ ! -f "$CONFIG" ]; then
   exit 1
 fi
 
-if [ ! -f "$CACHE" ] || [ "$CONFIG" -nt "$CACHE" ]; then
+# A cache from an older format must be rebuilt even when it is newer
+# than config.json. This runs only on an explicit module Action.
+CACHE_MAGIC=""
+if [ -f "$CACHE" ]; then
+  IFS= read -r CACHE_MAGIC < "$CACHE"
+fi
+if [ "$CACHE_MAGIC" != "DCFG_CACHE_V2" ] || [ "$CONFIG" -nt "$CACHE" ]; then
   rebuild_cache
 fi
 

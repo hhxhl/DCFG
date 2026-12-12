@@ -31,6 +31,7 @@ chmod 0755 "$TOOL" 2>/dev/null
 chmod 0755 "$MODPATH/action.sh" 2>/dev/null
 
 if [ -x "$TOOL" ] && [ -f "$CONFIG" ]; then
-  "$TOOL" "$CONFIG" "$CACHE" >/dev/null 2>&1 || true
-  chmod 0644 "$CACHE" 2>/dev/null
+  if ! "$TOOL" "$CONFIG" "$CACHE" >/dev/null 2>&1; then
+    ui_print "! config.cache rebuild failed; check config.json"
+  fi
 fi
