@@ -52,7 +52,8 @@ static constexpr int64_t kInactiveRestoreDelayMs = 2000;
 struct PropState {
     ResetPropItem item;
     uint32_t refcount = 0;
-    bool applied = false;
+    // True until the saved original is successfully restored.
+    bool restore_pending = false;
 };
 
 struct Session {
@@ -153,11 +154,16 @@ static bool fake_value_equal(const PropValue &a, const PropValue &b) {
     return a.kind == b.kind && a.value == b.value;
 }
 
-static bool apply_single_prop_locked(PropState &state) {
+static bool apply_single_prop_locked(PropState &state, const PropValue &requested_value) {
     std::vector<ResetPropItem> one;
     one.push_back(state.item);
+    one[0].fake_value = requested_value;
 
-    dcfg_reset_backup_originals(one);
+    // A zero-refcount pending state owns the original snapshot from the
+    // earlier session. Never replace it with the currently modified value.
+    if (!state.restore_pending) {
+        dcfg_reset_backup_originals(one);
+    }
     uint32_t applied = dcfg_reset_apply_fake(one);
 
     if (applied != 1) {
@@ -166,19 +172,23 @@ static bool apply_single_prop_locked(PropState &state) {
     }
 
     state.item = one[0];
-    state.applied = true;
+    state.restore_pending = true;
     return true;
 }
 
-static void restore_single_prop_locked(PropState &state) {
-    if (!state.applied) {
-        return;
+static bool restore_single_prop_locked(PropState &state) {
+    if (!state.restore_pending) {
+        return true;
     }
 
     std::vector<ResetPropItem> one;
     one.push_back(state.item);
-    dcfg_reset_restore_originals(one);
-    state.applied = false;
+    if (!dcfg_reset_restore_originals(one)) {
+        RLOGW("reset runtime restore failed key=%s; original retained", state.item.key.c_str());
+        return false;
+    }
+    state.restore_pending = false;
+    return true;
 }
 
 static void release_prop_keys_locked(
@@ -200,8 +210,9 @@ static void release_prop_keys_locked(
 
         if (state.refcount == 0) {
             RLOGI("reset runtime restore key=%s reason=refcount_zero", key.c_str());
-            restore_single_prop_locked(state);
-            g_runtime.props.erase(prop_it);
+            if (restore_single_prop_locked(state)) {
+                g_runtime.props.erase(prop_it);
+            }
         }
     }
 }
@@ -320,8 +331,11 @@ static bool acquire_session_locked(
         PropState &state = prop_it->second;
 
         if (state.refcount == 0) {
-            if (!apply_single_prop_locked(state)) {
-                g_runtime.props.erase(item.key);
+            if (!apply_single_prop_locked(state, item.fake_value)) {
+                // A failed new apply must not discard an outstanding original.
+                if (!state.restore_pending) {
+                    g_runtime.props.erase(item.key);
+                }
                 rollback_acquire_locked(pid, acquired_keys);
                 return false;
             }
@@ -412,8 +426,11 @@ static bool acquire_package_session_locked(
         PropState &state = prop_it->second;
 
         if (state.refcount == 0) {
-            if (!apply_single_prop_locked(state)) {
-                g_runtime.props.erase(item.key);
+            if (!apply_single_prop_locked(state, item.fake_value)) {
+                // A failed new apply must not discard an outstanding original.
+                if (!state.restore_pending) {
+                    g_runtime.props.erase(item.key);
+                }
                 rollback_package_acquire_locked(package_name, acquired_keys);
                 return false;
             }

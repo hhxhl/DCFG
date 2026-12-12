@@ -33,6 +33,16 @@ static bool resetprop_delete(const std::string &key) {
     return dcfg_rp_delete(key.c_str());
 }
 
+// Deleting an already absent property is a successful no-op.
+static bool resetprop_delete_if_present(const std::string &key) {
+    char value[PROP_VALUE_MAX] = {};
+    int status = dcfg_rp_get(key.c_str(), value, sizeof(value));
+    if (status == 0) return true;
+    if (status < 0) return false;
+    if (resetprop_delete(key)) return true;
+    return dcfg_rp_get(key.c_str(), value, sizeof(value)) == 0;
+}
+
 void dcfg_reset_backup_originals(std::vector<ResetPropItem> &items) {
     char value[PROP_VALUE_MAX];
 
@@ -65,13 +75,10 @@ uint32_t dcfg_reset_apply_fake(const std::vector<ResetPropItem> &items) {
         bool ok = false;
 
         if (item.fake_value.kind == PropValueKind::NULL_VALUE) {
-            if (!item.existed) {
-                ok = true;
-                RLOGD("rust resetprop null/delete key=%s existed=0 ok=1", item.key.c_str());
-            } else {
-                ok = resetprop_delete(item.key);
-                RLOGD("rust resetprop null/delete key=%s existed=1 ok=%d", item.key.c_str(), ok ? 1 : 0);
-            }
+            // The saved original may be from an earlier failed restore.
+            // Apply NULL against the current property, not the saved existence flag.
+            ok = resetprop_delete_if_present(item.key);
+            RLOGD("rust resetprop null/delete key=%s ok=%d", item.key.c_str(), ok ? 1 : 0);
         } else if (item.fake_value.kind == PropValueKind::EMPTY) {
             ok = resetprop_set(item.key, "");
             RLOGD("rust resetprop empty key=%s ok=%d", item.key.c_str(), ok ? 1 : 0);
@@ -89,11 +96,13 @@ uint32_t dcfg_reset_apply_fake(const std::vector<ResetPropItem> &items) {
     return applied;
 }
 
-void dcfg_reset_restore_originals(const std::vector<ResetPropItem> &items) {
+bool dcfg_reset_restore_originals(const std::vector<ResetPropItem> &items) {
+    bool success = true;
     RLOGI("rust resetprop restore count=%zu", items.size());
 
     for (const auto &item : items) {
         if (item.key.empty()) {
+            success = false;
             continue;
         }
 
@@ -102,8 +111,10 @@ void dcfg_reset_restore_originals(const std::vector<ResetPropItem> &items) {
             ok = resetprop_set(item.key, item.original_value);
             RLOGD("rust resetprop restore key=%s existed=1 ok=%d", item.key.c_str(), ok ? 1 : 0);
         } else {
-            ok = resetprop_delete(item.key);
+            ok = resetprop_delete_if_present(item.key);
             RLOGD("rust resetprop delete key=%s existed=0 ok=%d", item.key.c_str(), ok ? 1 : 0);
         }
+        if (!ok) success = false;
     }
+    return success;
 }
