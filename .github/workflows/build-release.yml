@@ -1,23 +1,28 @@
-name: Build and Release DCFG
+name: Build DCFG
 
+# Manual build; upload module ZIPs to Actions Artifacts only.
 on:
-  push:
-    tags:
-      - 'v*'
-
   workflow_dispatch:
     inputs:
-      tag_name:
-        description: 'Release tag, example: v1.0.0'
+      build_branch:
+        description: 'Branch to build'
+        required: true
+        default: 'main'
+        type: string
+      upload_name:
+        description: 'Artifact name'
         required: false
-        default: ''
+        default: 'dcfg'
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
-
-    permissions:
-      contents: write
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
 
     env:
       TZ: Asia/Shanghai
@@ -25,92 +30,121 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.build_branch }}
+          fetch-depth: 0
 
-      - name: Setup Android NDK
+      - name: Set up Android NDK
         id: setup-ndk
         uses: nttld/setup-ndk@v1
         with:
           ndk-version: r26d
           add-to-path: true
 
-      - name: Setup Rust toolchain
+      - name: Set up Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
 
-      - name: Cache Cargo registry
+      - name: Cargo cache
         uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
             module/rust/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('module/rust/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-ndk-r26d-${{ hashFiles('module/rust/Cargo.toml', 'module/rust/Cargo.lock') }}
 
-      - name: Build DCFG mainline release
-        env:
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: |
-          chmod +x \
-            build.sh \
-            build-debug.sh \
-            build-classic.sh \
-            build-classic-debug.sh
-
-          ./build.sh
-
-      - name: Build DCFG classic release
-        env:
-          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
-          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
-        run: |
-          ./build-classic.sh
-
-      - name: Verify release outputs
-        run: |
-          ls -lh release/
-          test -f release/DCFG-release.zip
-          test -f release/DCFG-classic-release.zip
-
-      - name: Upload mainline artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: DCFG-release
-          path: release/DCFG-release.zip
-          if-no-files-found: error
-
-      - name: Upload classic artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: DCFG-classic-release
-          path: release/DCFG-classic-release.zip
-          if-no-files-found: error
-
-      - name: Prepare release tag
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-        id: release_tag
+      - name: Prepare build scripts
         shell: bash
         run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            TAG="${GITHUB_REF#refs/tags/}"
-          elif [ -n "${{ github.event.inputs.tag_name }}" ]; then
-            TAG="${{ github.event.inputs.tag_name }}"
-          else
-            TAG="v$(date +'%Y%m%d')-${GITHUB_SHA::7}"
-          fi
+          set -euo pipefail
+          chmod +x build.sh build-debug.sh build-classic.sh build-classic-debug.sh
 
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-
-      - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release_tag.outputs.tag }}
-          name: DCFG ${{ steps.release_tag.outputs.tag }}
-          files: |
-            release/DCFG-release.zip
-            release/DCFG-classic-release.zip
-          generate_release_notes: true
+      - name: Build Rust Release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: ./build.sh
+
+      - name: Build Rust Debug
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: ./build-debug.sh
+
+      - name: Build Classic Release
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: ./build-classic.sh
+
+      - name: Build Classic Debug
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+          ANDROID_NDK_ROOT: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: ./build-classic-debug.sh
+
+      - name: Verify module ZIPs
+        shell: bash
+        run: |
+          set -euo pipefail
+          for zip in \
+            release/DCFG-release.zip \
+            debug/DCFG-debug.zip \
+            release/DCFG-classic-release.zip \
+            debug/DCFG-classic-debug.zip; do
+            test -s "$zip"
+            unzip -tq "$zip"
+          done
+
+      - name: Upload module artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.upload_name || 'dcfg' }}-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            release/DCFG-release.zip
+            debug/DCFG-debug.zip
+            release/DCFG-classic-release.zip
+            debug/DCFG-classic-debug.zip
+          if-no-files-found: error
+          retention-days: 30
+
+  cleanup:
+    needs: build
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+    steps:
+      - name: Keep latest 5 workflow runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CURRENT_RUN: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          WORKFLOW_ID=$(gh api \
+            "repos/$REPO/actions/runs/$CURRENT_RUN" \
+            --jq '.workflow_id')
+
+          gh api --paginate --slurp \
+            "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs?per_page=100" |
+          jq -r '
+            [.[].workflow_runs[] | select(.name == "Build DCFG" and .event == "workflow_dispatch")]
+            | sort_by(.run_number)
+            | reverse
+            | .[5:][]
+            | select(.status == "completed")
+            | .id
+          ' |
+          while read -r RUN_ID; do
+            if [[ "$RUN_ID" != "$CURRENT_RUN" ]]; then
+              echo "Deleting workflow run $RUN_ID"
+              gh api --method DELETE \
+                "repos/$REPO/actions/runs/$RUN_ID"
+            fi
+          done
