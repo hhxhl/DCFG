@@ -694,17 +694,4 @@ bool dcfg_load_and_match_config_cache(
     return true;
 }
 
-bool dcfg_read_cache_spoof_keys(std::vector<std::string> &out) {
-    out.clear();
-    std::string cache;
-    if (!read_module_cache(cache)) return false;
-    size_t pos = 0;
-    std::string line;
-    while (next_cache_line(cache, pos, line)) {
-        auto parts = split_line(line);
-        if (parts.size() == 2 && parts[0] == "spoof") out.push_back(parts[1]);
-    }
-    return true;
-}
-
 #endif // DCFG_RUNTIME_ONLY

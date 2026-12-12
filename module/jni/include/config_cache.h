@@ -21,4 +21,3 @@ bool dcfg_rebuild_config_cache_file(const char *config_path, const char *cache_p
 
 bool dcfg_read_config_file(std::string &out);
 #endif
-bool dcfg_read_cache_spoof_keys(std::vector<std::string> &out);

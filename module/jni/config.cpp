@@ -51,15 +51,6 @@ const char *dcfg_resetprop_scope_name(ResetpropScope scope) {
 }
 
 
-bool dcfg_hook_children_enabled() {
-    // No runtime JSON fallback. The cached matcher carries global.hook_children.
-    return false;
-}
-
-MatchResult dcfg_match_profile(const std::string &package_name) {
-    return dcfg_load_and_match_config(package_name, false);
-}
-
 PropMap dcfg_make_final_props(const Profile &profile) {
     // Cache entries already contain final/effective props. Runtime must not
     // auto-map or merge again; only decode explicit cache sentinels.

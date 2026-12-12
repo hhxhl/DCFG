@@ -55,9 +55,7 @@ struct MatchResult {
     Profile profile;
 };
 
-bool dcfg_hook_children_enabled();
 
-MatchResult dcfg_match_profile(const std::string &package_name);
 
 MatchResult dcfg_load_and_match_config(
         const std::string &package_name,
